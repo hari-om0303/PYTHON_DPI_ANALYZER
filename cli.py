@@ -19,6 +19,7 @@ def parse_arguments():
     rule_group.add_argument("--block-ip", action="append", help="Block a specific IP address. Can be used multiple times.")
     rule_group.add_argument("--block-domain", action="append", help="Block a specific domain substring (e.g., youtube).")
     rule_group.add_argument("--block-app", action="append", help="Block an application by name (e.g., YOUTUBE, FACEBOOK).")
+    rule_group.add_argument("-f", "--rules-file", help="Path to rules configuration JSON file.")
 
     # Execution Settings
     exec_group = parser.add_argument_group('Execution Options')

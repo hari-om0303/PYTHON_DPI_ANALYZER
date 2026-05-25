@@ -1,0 +1,43 @@
+{
+  "blocked_ips": [
+    "192.168.1.100",
+    "10.0.0.5"
+  ],
+  "blocked_domains": [
+    "example.com",
+    "untrusted-site.org"
+  ],
+   "blocked_site": [
+    "facebook.com",
+    "untrusted-site.org"
+  ],
+  "blocked_apps": [
+    "NETFLIX"
+  ],
+  "signatures": [
+    {
+      "id": 1001,
+      "protocol": "TCP",
+      "dst_port": 80,
+      "content": "admin_login",
+      "action": "BLOCK",
+      "msg": "Unauthorized admin login attempt detected"
+    },
+    {
+      "id": 1002,
+      "protocol": "TCP",
+      "dst_port": 443,
+      "content_hex": "16 03 01",
+      "action": "BLOCK",
+      "msg": "TLS v1.0 Handshake payload signature detected"
+    },
+    {
+      "id": 1003,
+      "protocol": "UDP",
+      "dst_port": 53,
+      "content": "malicious-query",
+      "action": "BLOCK",
+      "msg": "Malicious DNS query detected"
+    }
+  ]
+}

@@ -8,6 +8,7 @@ from rules import rule_engine
 from capture import PacketCapture
 from parser import parser
 from logger import dpi_logger
+from flow_tracker import flow_tracker
 
 def worker_thread(packet_queue, worker_id):
     """
@@ -49,6 +50,13 @@ def main():
             rule_engine.add_app_rule(app)
             dpi_logger.info(f"Loaded Rule: Block Application {app}")
 
+    if args.rules_file:
+        rule_engine.load_rules_from_file(args.rules_file)
+        rule_engine.start_watcher(args.rules_file)
+
+    # Start Flow Timeout Watcher
+    flow_tracker.start_timeout_watcher(check_interval=5.0, timeout_seconds=30.0)
+
     # 2. Setup the Thread-Safe Queue
     # Max size prevents memory exhaustion if capture is faster than processing
     packet_queue = queue.Queue(maxsize=10000)
@@ -86,14 +94,22 @@ def main():
         capture_engine.stop()
         
     finally:
+        # Stop rules watcher
+        if args.rules_file:
+            rule_engine.stop_watcher()
+            
+        # Stop flow timeout watcher
+        flow_tracker.stop_timeout_watcher()
+        
         # Stop workers
         for _ in workers:
             packet_queue.put(None)
         for w in workers:
             w.join()
             
-        # Print final report
+        # Print final reports
         print(dpi_logger.generate_report())
+        print(flow_tracker.generate_flow_report())
 
 if __name__ == "__main__":
     main()

@@ -1,3 +1,4 @@
+import time
 from scapy.all import Ether, IP, TCP, UDP
 from logger import dpi_logger
 from rules import rule_engine
@@ -26,7 +27,7 @@ class PacketParser:
         # Check stateless IP blocking first (Fast path)
         is_blocked, reason = rule_engine.evaluate_ip(src_ip, dst_ip)
         if is_blocked:
-            dpi_logger.log_flow_action((src_ip, dst_ip, 0, 0, "IP"), "BLOCK", reason)
+            dpi_logger.log_stateless_blocked(src_ip, dst_ip, reason)
             return
 
         # Layer 4 Check
@@ -34,6 +35,7 @@ class PacketParser:
         src_port = 0
         dst_port = 0
         payload = b""
+        tcp_closed = False
         
         if packet.haslayer(TCP):
             tcp_layer = packet[TCP]
@@ -42,6 +44,12 @@ class PacketParser:
             dst_port = tcp_layer.dport
             if tcp_layer.payload:
                 payload = bytes(tcp_layer.payload)
+                
+            # Intercept connection teardown flags (FIN / RST)
+            flags = tcp_layer.flags
+            if 'F' in flags or 'R' in flags:
+                tcp_closed = True
+                
         elif packet.haslayer(UDP):
             udp_layer = packet[UDP]
             protocol = "UDP"
@@ -60,23 +68,38 @@ class PacketParser:
         five_tuple = (src_ip, dst_ip, src_port, dst_port, protocol)
         
         # --- FLOW LEVEL FILTERING LOGIC ---
+        packet_len = len(packet)
+        current_time = time.time()
         
-        # 1. Retrieve or create flow context
-        flow = flow_tracker.get_or_create_flow(five_tuple)
-        flow.packets_seen += 1
+        # 1. Retrieve or create flow context (updates byte count / packets count internally)
+        flow = flow_tracker.get_or_create_flow(five_tuple, packet_len, current_time)
         
         # 2. If the flow is already marked as blocked, drop the packet instantly.
         # This is the core optimization of stateful DPI engines.
         if flow.is_blocked:
             return  # Dropping silently as it's already logged when the flow was blocked
             
+        # --- SIGNATURE-BASED FILTERING (Snort-Lite) ---
+        if payload:
+            is_sig_blocked, sig_reason = rule_engine.evaluate_signatures(protocol, src_port, dst_port, payload)
+            if is_sig_blocked:
+                flow.is_blocked = True
+                flow.current_state = "BLOCKED"
+                flow.block_reason = sig_reason
+                dpi_logger.log_flow_blocked(flow, sig_reason)
+                return
+
         # 3. If we haven't classified the flow yet, run DPI
         if not flow.inspection_complete and payload:
             domain, application = dpi.inspect_payload(src_port, dst_port, protocol, payload)
             
             # If DPI found something, update the flow state
             if domain or application:
-                flow_tracker.update_flow_classification(flow, domain, application)
+                flow_tracker.update_flow_classification(flow, domain, application, method="DPI Extraction")
+
+        # 4. If TCP teardown flag is detected, close the flow immediately
+        if tcp_closed:
+            flow_tracker.close_flow(five_tuple, reason="TCP FIN/RST flags intercepted")
 
 # Global instance
 parser = PacketParser()
